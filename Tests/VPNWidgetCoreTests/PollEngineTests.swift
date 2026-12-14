@@ -244,6 +244,65 @@ import Testing
         #expect(s.profiles[0].state == .disconnected)
     }
 
+    @Test func dismissedFailureReadsAsDisconnectedUntilItFailsAnew() async throws {
+        var a = VPNProfile.test("tunnel:a", kind: .openconnect)
+        a.tunnel = TunnelConfig(name: "a", kind: .openconnect, host: "vpn.example", port: 443)
+        let rig = Rig(profiles: [a], statuses: ["tunnel:a": .failed]) { $0.repollAfter = [] }
+        let failedAt = rig.now.now
+        await rig.controller.setExtended("tunnel:a", ExtendedStatus(lastChange: failedAt, message: "Authentication failed"))
+        var s = await rig.engine.poll()
+        #expect(s.profiles[0].state == .failed)
+        #expect(s.level == .problem)
+
+        await rig.engine.dismissFailure(of: "tunnel:a")
+        s = await rig.engine.poll()
+        #expect(s.profiles[0].state == .disconnected)
+        #expect(s.profiles[0].failure == nil)
+        #expect(s.level == .off)
+
+        // Connect All treats it as any disconnected profile.
+        await rig.engine.connectAll()
+        #expect(await rig.controller.started == ["tunnel:a"])
+
+        // The same failure is back after a start, and a new one shows as well.
+        await rig.controller.set("tunnel:a", .failed)
+        #expect(await rig.engine.poll().profiles[0].state == .failed)
+        await rig.engine.dismissFailure(of: "tunnel:a")
+        #expect(await rig.engine.poll().profiles[0].state == .disconnected)
+        await rig.controller.setExtended("tunnel:a", ExtendedStatus(lastChange: failedAt.addingTimeInterval(60), message: "Authentication failed"))
+        #expect(await rig.engine.poll().profiles[0].state == .failed)
+    }
+
+    @Test func dismissingClearsTheActionErrorAndNotifiesAboutNothing() async throws {
+        var a = VPNProfile.test("tunnel:a", kind: .openconnect)
+        a.tunnel = TunnelConfig(name: "a", kind: .openconnect, host: "vpn.example", port: 443)
+        let b = VPNProfile.test("b", check: nil)
+        let rig = Rig(profiles: [a, b], statuses: ["tunnel:a": .failed, "b": .disconnected]) {
+            $0.pollInterval = .seconds(10)
+            $0.repollAfter = []
+        }
+        await rig.controller.setExtended("tunnel:a", ExtendedStatus(lastChange: rig.now.now, message: "Authentication failed"))
+        await rig.controller.failStart(ActionError("refused by the system"))
+        await rig.engine.perform(.connect, on: "b")
+        let stream = await rig.engine.snapshots()
+        let runner = Task { await rig.engine.run() }
+        var iterator = stream.makeAsyncIterator()
+        let first = await iterator.next()
+        #expect(first?.profiles[0].state == .failed)
+        #expect(first?.profiles[1].lastActionError != nil)
+
+        await rig.engine.dismissFailure(of: "tunnel:a")
+        await rig.engine.dismissFailure(of: "b")
+        var settled: Snapshot?
+        for _ in 0..<10 {
+            if let s = await iterator.next(), s.profiles[0].state == .disconnected, s.profiles[1].lastActionError == nil { settled = s; break }
+        }
+        #expect(settled != nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await rig.notifier.notices.isEmpty)
+        runner.cancel()
+    }
+
     @Test func setProfilesReplacesTheList() async throws {
         let a = VPNProfile.test("a")
         let b = VPNProfile.test("b")

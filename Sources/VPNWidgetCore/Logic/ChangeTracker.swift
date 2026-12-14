@@ -18,18 +18,19 @@ public struct ChangeTracker: Sendable {
 
     public init() {}
 
-    public mutating func next(_ snapshot: Snapshot) -> [Notice] {
+    /// `quiet`: profiles whose change the user made themselves just now.
+    public mutating func next(_ snapshot: Snapshot, quiet: Set<String> = []) -> [Notice] {
         defer { previous = snapshot }
         guard let previous else { return [] }
-        return changes(from: previous, to: snapshot)
+        return changes(from: previous, to: snapshot, quiet: quiet)
     }
 }
 
 /// What differs between two snapshots, by profile.
-public func changes(from prev: Snapshot, to cur: Snapshot) -> [Notice] {
+public func changes(from prev: Snapshot, to cur: Snapshot, quiet: Set<String> = []) -> [Notice] {
     let before = Dictionary(prev.profiles.map { ($0.id, stateKey($0)) }, uniquingKeysWith: { a, _ in a })
     var out: [Notice] = []
-    for p in cur.profiles {
+    for p in cur.profiles where !quiet.contains(p.id) {
         guard let old = before[p.id], old != stateKey(p) else { continue }
         out.append(notice(for: p))
     }

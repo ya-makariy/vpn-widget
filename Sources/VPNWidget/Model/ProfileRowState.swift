@@ -78,6 +78,8 @@ struct ProfileRowState: Identifiable, Equatable, Sendable {
     var signInRun: Int32
     var isOwnTunnel: Bool
     var untrustedCertificate: String?
+    /// The tunnel failed and stopped, which the user can put away.
+    var canDismissFailure: Bool
 
     /// How long a sign-in client may sit in "connecting" before the row says
     /// it is waiting for the user.
@@ -106,6 +108,7 @@ struct ProfileRowState: Identifiable, Equatable, Sendable {
         signInRun = p.signInRun
         isOwnTunnel = p.profile.isOwnTunnel
         untrustedCertificate = p.untrustedCertificate
+        canDismissFailure = p.state == .failed
         switch p.state {
         case .connected:
             if p.checked, p.result.failed { phase = .connectedNotAnswering }

@@ -47,6 +47,10 @@ struct ProfileRowView: View {
                     Button("Retry") { model.reconnect(row.id) }
                         .buttonStyle(.plain)
                         .foregroundStyle(.tint)
+                    Button("Dismiss", systemImage: "xmark") { model.dismissFailure(row.id) }
+                        .buttonStyle(.plain)
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
                 }
                 .font(.caption2)
             }
@@ -107,6 +111,9 @@ struct ProfileRowView: View {
                 Menu {
                     if row.phase.canDisconnect {
                         Button("Reconnect") { model.reconnect(row.id) }
+                    }
+                    if row.canDismissFailure {
+                        Button("Dismiss Error") { model.dismissFailure(row.id) }
                     }
                     if row.isOwnTunnel {
                         Button("Show Log") { TunnelLogOpener.open(row.id, with: openWindow) }
