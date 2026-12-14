@@ -117,6 +117,12 @@ helper, tunnels still running the old one reconnect too, except SAML tunnels,
 which would ask for a sign-in: those show "Reconnect to update" in Settings →
 Tunnels until you do it yourself.
 
+A tunnel that failed for good (a rejected password, a certificate it does not
+trust) stops and stays red until you look. **Dismiss Error** in the row's `…`
+menu puts it back to disconnected, so that the icon stops asking for you; the
+tunnel is as stopped as it was, and the next failure shows again. The choice
+lasts until VPN Widget quits.
+
 To see why a tunnel does not come up, open its log: **Show Log** in the row's
 `…` menu in the panel, or **Log** next to the tunnel in Settings → Tunnels. The
 window shows the end of the file (the daemon's own lines and everything the

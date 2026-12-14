@@ -169,6 +169,19 @@ final class AppModel {
         }
     }
 
+    /// Puts away a failure: the row goes back to disconnected.
+    func dismissFailure(_ id: String) {
+        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
+        if rows[i].canDismissFailure {
+            pending[id] = PendingAction(phase: .disconnected, before: rows[i].phase, until: Date().addingTimeInterval(4))
+            rows[i].phase = .disconnected
+            rows[i].canDismissFailure = false
+            rows[i].untrustedCertificate = nil
+        }
+        rows[i].lastError = nil
+        Task { [engine] in await engine.dismissFailure(of: id) }
+    }
+
     func connectAll() {
         for row in rows where row.phase.canConnect {
             pending[row.id] = PendingAction(phase: .connecting, before: row.phase, until: Date().addingTimeInterval(4))

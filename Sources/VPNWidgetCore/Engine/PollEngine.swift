@@ -71,6 +71,12 @@ public actor PollEngine {
     private var lastState: [String: ConnectionState] = [:]
     /// Profiles whose connection was handed to the client's window, and when.
     private var handedOff: [String: (since: Date, hint: String)] = [:]
+    /// Failures the user dismissed, by when each began: such a tunnel reads as
+    /// disconnected until it is started or fails anew.
+    private var dismissedFailures: [String: Date?] = [:]
+    /// Profiles whose next change of state is the user's own dismissal, so it
+    /// notifies about nothing.
+    private var quiet: Set<String> = []
 
     public init(profiles: [VPNProfile], ports: Ports, configuration: Configuration = Configuration()) {
         self.profiles = profiles
@@ -133,9 +139,11 @@ public actor PollEngine {
         while !Task.isCancelled {
             let snapshot = await poll()
             publish(snapshot)
-            for notice in changes.next(snapshot) {
+            for notice in changes.next(snapshot, quiet: quiet) {
                 await ports.notifier.send(notice)
             }
+            // A poll already under way at the dismissal still says failed.
+            quiet = quiet.filter { id in snapshot.profiles.contains { $0.id == id && $0.state == .failed } }
             let wait = snapshot.doubtful ? configuration.recheckInterval : configuration.pollInterval
             await sleepUnlessPoked(wait)
         }
@@ -199,7 +207,13 @@ public actor PollEngine {
         guard state.state == .connected else {
             tracker.forget(key: key)
             firstConnected[profile.id] = nil
-            if profile.isOwnTunnel, let extended = await ports.controller.extendedStatus(of: profile.id) {
+            let extended = profile.isOwnTunnel ? await ports.controller.extendedStatus(of: profile.id) : nil
+            if state.state == .failed, let since = dismissedFailures[key], since == extended?.lastChange {
+                state.state = .disconnected
+            } else {
+                dismissedFailures[key] = nil
+            }
+            if let extended {
                 state.failure = state.state == .failed ? extended.message : nil
                 state.untrustedCertificate = state.state == .failed ? extended.untrustedCertificate : nil
                 if state.state == .connecting, let url = extended.signInURL {
@@ -267,6 +281,7 @@ public actor PollEngine {
         guard let profile = profiles.first(where: { $0.id == id }) else { return }
         let name = discovered.first(where: { $0.id == id })?.name
         actionErrors[id] = nil
+        dismissedFailures[id] = nil
         do {
             switch action {
             case .connect:
@@ -293,6 +308,23 @@ public actor PollEngine {
         }
     }
 
+    /// Puts away a failure the user has seen: the error under the VPN goes,
+    /// and a failed tunnel reads as disconnected until it is started or fails
+    /// anew. Nothing is done to the tunnel, which stopped when it failed.
+    public func dismissFailure(of id: String) async {
+        actionErrors[id] = nil
+        if await ports.controller.status(of: id) == .failed {
+            dismissedFailures[id] = .some(await ports.controller.extendedStatus(of: id)?.lastChange)
+            quiet.insert(id)
+        }
+        poke()
+    }
+
+    private func isDismissed(_ id: String) async -> Bool {
+        guard let since = dismissedFailures[id] else { return false }
+        return since == (await ports.controller.extendedStatus(of: id)?.lastChange)
+    }
+
     /// Connects every shown profile that is not already up. Each runs on its
     /// own, so one waiting for a sign-in never holds up the rest.
     public func connectAll() async {
@@ -300,6 +332,8 @@ public actor PollEngine {
         for p in profiles {
             let status = await ports.controller.status(of: p.id)
             if status == nil || status == .disconnected || status == .invalid { targets.append(p) }
+            // A dismissed failure reads as disconnected, so it connects like one.
+            else if status == .failed, await isDismissed(p.id) { targets.append(p) }
         }
         await withTaskGroup(of: Void.self) { group in
             for p in targets {
