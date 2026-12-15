@@ -120,11 +120,16 @@ struct ProfileRowView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
+                        .frame(width: 28, height: 20)
+                        .contentShape(.rect)
                 }
+                // The glass button style leaves a menu with an image for a label a
+                // flat sliver that reads as disabled, so the glass is put on here.
                 .menuStyle(.button)
-                .buttonStyle(.glass)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 6))
                 .accessibilityLabel("More actions")
             }
         }
